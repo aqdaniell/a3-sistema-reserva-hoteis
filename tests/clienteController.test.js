@@ -15,7 +15,7 @@ const AppError = require('../src/utils/AppError');
 const clienteExemplo = () => ({
   id: 1,
   nome: 'Maria Silva',
-  cpf: '12345678901',
+  cpf: '12345678909',
   telefone: '11999999999',
   email: 'maria@example.com',
 });
@@ -135,7 +135,7 @@ describe('clienteController — testes unitários', () => {
     it('envia req.body ao serviço e responde 201 com o cliente criado', () => {
       const payload = {
         nome: 'Maria Silva',
-        cpf: '12345678901',
+        cpf: '12345678909',
         telefone: '11999999999',
         email: 'maria@example.com',
       };
@@ -176,7 +176,7 @@ describe('clienteController — testes unitários', () => {
     it('envia req.params.id e req.body ao serviço e responde 200 com o cliente atualizado', () => {
       const payload = {
         nome: 'Maria Souza',
-        cpf: '12345678901',
+        cpf: '12345678909',
         telefone: '11888888888',
         email: 'maria.souza@example.com',
       };
@@ -287,7 +287,7 @@ describe('clienteController — integração HTTP com o middleware global de src
   it('POST /clientes retorna 201 e o cliente criado', async () => {
     const payload = {
       nome: 'Maria Silva',
-      cpf: '12345678901',
+      cpf: '12345678909',
       telefone: '11999999999',
       email: 'maria@example.com',
     };
@@ -303,7 +303,7 @@ describe('clienteController — integração HTTP com o middleware global de src
   it('PUT /clientes/:id retorna 200 e o cliente atualizado', async () => {
     const payload = {
       nome: 'Maria Souza',
-      cpf: '12345678901',
+      cpf: '12345678909',
       telefone: '11888888888',
       email: 'maria.souza@example.com',
     };

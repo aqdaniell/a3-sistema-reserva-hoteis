@@ -8,7 +8,7 @@ const clienteModel = require('../src/models/clienteModel');
 
 const clienteBase = (overrides = {}) => ({
   nome: 'Maria Silva',
-  cpf: '11111111111',
+  cpf: '12345678909',
   telefone: '11999999999',
   email: 'maria@example.com',
   ...overrides,
@@ -46,8 +46,8 @@ describe('clienteModel.findAll', () => {
   });
 
   it('lista todos os clientes ordenados por ID', () => {
-    clienteModel.create(clienteBase({ cpf: '11111111111' }));
-    clienteModel.create(clienteBase({ nome: 'João Souza', cpf: '22222222222' }));
+    clienteModel.create(clienteBase({ cpf: '12345678909' }));
+    clienteModel.create(clienteBase({ nome: 'João Souza', cpf: '98765432100' }));
 
     expect(clienteModel.findAll().map((cliente) => cliente.id)).toEqual([1, 2]);
   });
@@ -72,14 +72,14 @@ describe('clienteModel.findByCpf', () => {
   it('retorna o cliente com o CPF informado', () => {
     clienteModel.create(clienteBase());
 
-    expect(clienteModel.findByCpf('11111111111')).toMatchObject({
+    expect(clienteModel.findByCpf('12345678909')).toMatchObject({
       nome: 'Maria Silva',
-      cpf: '11111111111',
+      cpf: '12345678909',
     });
   });
 
   it('retorna null quando o CPF não existe', () => {
-    expect(clienteModel.findByCpf('99999999999')).toBeNull();
+    expect(clienteModel.findByCpf('52998224725')).toBeNull();
   });
 });
 
@@ -95,12 +95,12 @@ describe('clienteModel.create', () => {
   it('usa null para telefone e email opcionais não informados', () => {
     const criado = clienteModel.create({
       nome: 'Ana Costa',
-      cpf: '22222222222',
+      cpf: '98765432100',
     });
 
     expect(criado).toMatchObject({
       nome: 'Ana Costa',
-      cpf: '22222222222',
+      cpf: '98765432100',
       telefone: null,
       email: null,
     });
@@ -120,7 +120,7 @@ describe('clienteModel.update', () => {
 
     const atualizado = clienteModel.update(id, {
       nome: 'Maria Souza',
-      cpf: '22222222222',
+      cpf: '98765432100',
       telefone: '11888888888',
       email: 'maria.souza@example.com',
     });
@@ -128,7 +128,7 @@ describe('clienteModel.update', () => {
     expect(atualizado).toEqual({
       id,
       nome: 'Maria Souza',
-      cpf: '22222222222',
+      cpf: '98765432100',
       telefone: '11888888888',
       email: 'maria.souza@example.com',
     });
@@ -167,11 +167,11 @@ describe('clienteModel.update', () => {
   });
 
   it('propaga erro ao violar UNIQUE e mantém o registro original', () => {
-    clienteModel.create(clienteBase({ cpf: '11111111111' }));
-    const segundo = clienteModel.create(clienteBase({ nome: 'João Souza', cpf: '22222222222' }));
+    clienteModel.create(clienteBase({ cpf: '12345678909' }));
+    const segundo = clienteModel.create(clienteBase({ nome: 'João Souza', cpf: '98765432100' }));
 
-    expect(() => clienteModel.update(segundo.id, { cpf: '11111111111' })).toThrow(/UNIQUE/);
-    expect(clienteModel.findById(segundo.id).cpf).toBe('22222222222');
+    expect(() => clienteModel.update(segundo.id, { cpf: '12345678909' })).toThrow(/UNIQUE/);
+    expect(clienteModel.findById(segundo.id).cpf).toBe('98765432100');
   });
 });
 
@@ -219,8 +219,8 @@ describe('clienteModel.hasReservas', () => {
   );
 
   it('considera apenas as reservas do próprio cliente', () => {
-    const comReserva = clienteModel.create(clienteBase({ cpf: '11111111111' }));
-    const semReserva = clienteModel.create(clienteBase({ nome: 'João Souza', cpf: '22222222222' }));
+    const comReserva = clienteModel.create(clienteBase({ cpf: '12345678909' }));
+    const semReserva = clienteModel.create(clienteBase({ nome: 'João Souza', cpf: '98765432100' }));
     criarReserva(comReserva.id, 'confirmada', 301);
 
     expect(clienteModel.hasReservas(comReserva.id)).toBe(true);

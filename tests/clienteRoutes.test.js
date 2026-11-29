@@ -86,7 +86,7 @@ describe('clienteRoutes — roteamento HTTP e integração com clienteController
   it('POST /clientes aciona clienteController.criar com req.body e retorna 201', async () => {
     const payload = {
       nome: 'Maria Silva',
-      cpf: '12345678901',
+      cpf: '12345678909',
       telefone: '11999999999',
       email: 'maria@example.com',
     };
@@ -105,7 +105,7 @@ describe('clienteRoutes — roteamento HTTP e integração com clienteController
   it('PUT /clientes/:id aciona clienteController.atualizar com id e body e retorna 200', async () => {
     const payload = {
       nome: 'Maria Souza',
-      cpf: '12345678901',
+      cpf: '12345678909',
       telefone: '11888888888',
       email: 'maria.souza@example.com',
     };
@@ -173,7 +173,7 @@ describe('clienteRoutes — roteamento HTTP e integração com clienteController
 describe('Clientes API — integração ponta a ponta com banco em memória', () => {
   const payloadBase = (overrides = {}) => ({
     nome: 'Maria Silva',
-    cpf: '12345678901',
+    cpf: '12345678909',
     telefone: '11999999999',
     email: 'maria@example.com',
     ...overrides,
@@ -225,6 +225,22 @@ describe('Clientes API — integração ponta a ponta com banco em memória', ()
       status: 'error',
       message: 'O campo "nome" deve ser um texto não vazio',
     });
+  });
+
+  it.each([
+    ['dígitos verificadores inválidos', '12345678901'],
+    ['dígitos repetidos', '111.111.111-11'],
+    ['tamanho incorreto', '1234567890'],
+    ['caracteres inválidos', '123.456.789-09a'],
+  ])('POST /clientes com CPF inválido (%s) retorna 400', async (_caso, cpfInvalido) => {
+    const resposta = await request(realApp).post('/clientes').send(payloadBase({ cpf: cpfInvalido }));
+
+    expect(resposta.status).toBe(400);
+    expect(resposta.body.status).toBe('error');
+    expect(resposta.body.message).toMatch(/cpf/i);
+
+    const lista = await request(realApp).get('/clientes');
+    expect(lista.body).toEqual([]);
   });
 
   it('POST /clientes com CPF duplicado retorna 409', async () => {

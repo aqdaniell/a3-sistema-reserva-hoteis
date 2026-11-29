@@ -14,7 +14,7 @@ const AppError = require('../src/utils/AppError');
 
 const dadosValidos = () => ({
   nome: 'Maria Silva',
-  cpf: '123.456.789-01',
+  cpf: '123.456.789-09',
   telefone: '11999999999',
   email: 'maria@example.com',
 });
@@ -22,7 +22,7 @@ const dadosValidos = () => ({
 const clienteSalvo = (extra = {}) => ({
   id: 1,
   nome: 'Maria Silva',
-  cpf: '12345678901',
+  cpf: '12345678909',
   telefone: '11999999999',
   email: 'maria@example.com',
   ...extra,
@@ -107,9 +107,31 @@ describe('clienteService.criar — validações', () => {
     expect(clienteModel.create).not.toHaveBeenCalled();
   });
 
-  it.each(['1234567890', '123456789012', '111.111.111-11'])('rejeita CPF com dígitos inválidos (%s)', (cpf) => {
+  it.each(['1234567890', '123456789012'])('rejeita CPF com tamanho incorreto (%s)', (cpf) => {
     esperarAppError(() => clienteService.criar({ ...dadosValidos(), cpf }), 400, /cpf/);
+    expect(clienteModel.create).not.toHaveBeenCalled();
   });
+
+  it.each(['111.111.111-11', '00000000000'])('rejeita CPF com dígitos repetidos (%s)', (cpf) => {
+    esperarAppError(() => clienteService.criar({ ...dadosValidos(), cpf }), 400, /cpf/);
+    expect(clienteModel.create).not.toHaveBeenCalled();
+  });
+
+  it.each(['12345678901', '123.456.789-01', '52998224726', '52998224715'])(
+    'rejeita CPF com dígitos verificadores inválidos (%s)',
+    (cpf) => {
+      esperarAppError(() => clienteService.criar({ ...dadosValidos(), cpf }), 400, /cpf/);
+      expect(clienteModel.create).not.toHaveBeenCalled();
+    }
+  );
+
+  it.each(['123.456.789-09a', '529a982b247c25', '529/982/247-25', '52998224725!', 'abcdefghijk'])(
+    'rejeita CPF com caracteres inválidos (%s)',
+    (cpf) => {
+      esperarAppError(() => clienteService.criar({ ...dadosValidos(), cpf }), 400, /cpf/);
+      expect(clienteModel.create).not.toHaveBeenCalled();
+    }
+  );
 
   it.each(['', '   ', 123, [], {}])('rejeita telefone informado inválido (%p)', (telefone) => {
     esperarAppError(() => clienteService.criar({ ...dadosValidos(), telefone }), 400, /telefone/);
@@ -136,7 +158,21 @@ describe('clienteService.criar — regras de negócio', () => {
     );
     expect(clienteModel.create).toHaveBeenCalledWith({
       nome: 'Maria Silva',
-      cpf: '12345678901',
+      cpf: '12345678909',
+      telefone: '11999999999',
+      email: 'maria@example.com',
+    });
+  });
+
+  it.each(['52998224725', '01234567890'])('aceita CPF válido (%s)', (cpfValido) => {
+    const salvo = clienteSalvo({ cpf: cpfValido });
+    clienteModel.findByCpf.mockReturnValue(null);
+    clienteModel.create.mockReturnValue(salvo);
+
+    expect(clienteService.criar({ ...dadosValidos(), cpf: cpfValido })).toBe(salvo);
+    expect(clienteModel.create).toHaveBeenCalledWith({
+      nome: 'Maria Silva',
+      cpf: cpfValido,
       telefone: '11999999999',
       email: 'maria@example.com',
     });
@@ -146,11 +182,11 @@ describe('clienteService.criar — regras de negócio', () => {
     clienteModel.findByCpf.mockReturnValue(null);
     clienteModel.create.mockReturnValue(clienteSalvo({ telefone: null, email: null }));
 
-    clienteService.criar({ nome: 'Maria Silva', cpf: '12345678901', admin: true, id: 99 });
+    clienteService.criar({ nome: 'Maria Silva', cpf: '12345678909', admin: true, id: 99 });
 
     expect(clienteModel.create).toHaveBeenCalledWith({
       nome: 'Maria Silva',
-      cpf: '12345678901',
+      cpf: '12345678909',
       telefone: null,
       email: null,
     });
@@ -189,11 +225,19 @@ describe('clienteService.atualizar', () => {
     expect(clienteService.atualizar(1, { ...dadosValidos(), nome: 'Maria Souza', extra: true })).toBe(atualizados);
     expect(clienteModel.update).toHaveBeenCalledWith(1, {
       nome: 'Maria Souza',
-      cpf: '12345678901',
+      cpf: '12345678909',
       telefone: '11999999999',
       email: 'maria@example.com',
     });
   });
+
+  it.each(['12345678901', '111.111.111-11', '1234567890', '123.456.789-09a'])(
+    'rejeita CPF inválido na atualização (%s)',
+    (cpfInvalido) => {
+      esperarAppError(() => clienteService.atualizar(1, { ...dadosValidos(), cpf: cpfInvalido }), 400, /cpf/);
+      expect(clienteModel.update).not.toHaveBeenCalled();
+    }
+  );
 
   it.each(['nome', 'cpf'])('exige campo obrigatório "%s"', (campo) => {
     const dados = dadosValidos();

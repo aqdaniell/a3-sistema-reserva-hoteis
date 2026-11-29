@@ -1,6 +1,6 @@
 const clienteModel = require('../models/clienteModel');
 const AppError = require('../utils/AppError');
-const { normalizarCpf } = require('../utils/cpf');
+const { normalizarCpf, validarCpf } = require('../utils/cpf');
 
 const CODIGO_UNIQUE = 'SQLITE_CONSTRAINT_UNIQUE';
 const CODIGO_FOREIGN_KEY = 'SQLITE_CONSTRAINT_FOREIGNKEY';
@@ -60,6 +60,9 @@ function validarDadosCliente(dados) {
   if (typeof dados.cpf !== 'string') {
     throw new AppError('O campo "cpf" deve ser um texto válido', 400);
   }
+  if (/[^0-9.\- ]/.test(dados.cpf)) {
+    throw new AppError('O campo "cpf" deve conter apenas dígitos, pontos, traços ou espaços', 400);
+  }
 
   const cpf = normalizarCpf(dados.cpf);
   if (cpf.length !== 11) {
@@ -67,6 +70,9 @@ function validarDadosCliente(dados) {
   }
   if (/^(\d)\1{10}$/.test(cpf)) {
     throw new AppError('O campo "cpf" não pode conter todos os dígitos iguais', 400);
+  }
+  if (!validarCpf(dados.cpf)) {
+    throw new AppError('O campo "cpf" é inválido', 400);
   }
 
   let telefone = null;
