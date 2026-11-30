@@ -89,6 +89,19 @@ function hasPagamentos(id) {
 }
 
 /**
+ * Soma o valor total (em centavos) dos pagamentos vinculados à reserva.
+ *
+ * @param {number} id
+ * @returns {number}
+ */
+function sumPagamentosByReservaId(id) {
+  const row = getDatabase()
+    .prepare('SELECT COALESCE(SUM(valor_centavos), 0) AS total FROM pagamentos WHERE reserva_id = ?')
+    .get(id);
+  return row ? row.total : 0;
+}
+
+/**
  * @param {number} id
  * @returns {object|null} O quarto ou null caso não exista.
  */
@@ -144,6 +157,7 @@ module.exports = {
   update,
   remove,
   hasPagamentos,
+  sumPagamentosByReservaId,
   findQuartoById,
   findClienteById,
   findConflitoDatas,

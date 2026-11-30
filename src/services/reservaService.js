@@ -1,14 +1,16 @@
 const reservaModel = require('../models/reservaModel');
 const AppError = require('../utils/AppError');
 
-const STATUS_VALIDOS = ['pendente', 'confirmada', 'cancelada', 'concluida'];
 const PADRAO_DATA_ISO = /^\d{4}-\d{2}-\d{2}$/;
+const MS_POR_DIA = 24 * 60 * 60 * 1000;
 
 const CODIGO_FOREIGN_KEY = 'SQLITE_CONSTRAINT_FOREIGNKEY';
 
 const MSG_COM_PAGAMENTOS = 'Não é possível excluir a reserva pois existem pagamentos vinculados a ela';
+const MSG_CANCELAR_COM_PAGAMENTOS = 'Não é possível cancelar a reserva pois existem pagamentos vinculados a ela';
 const MSG_QUARTO_MANUTENCAO = 'O quarto está em manutenção e não pode receber ou confirmar reservas';
 const MSG_CONFLITO_DATAS = 'Já existe uma reserva ativa para este quarto no período informado';
+const MSG_VALOR_INFERIOR_PAGO = 'O novo valor total da reserva não pode ser inferior ao total já pago';
 
 /**
  * Converte qualquer erro lançado pelo Model em um AppError seguro.
@@ -64,16 +66,11 @@ function validarInteiroPositivo(valor, campo) {
   return valor;
 }
 
-function validarValorTotalCentavos(valor) {
-  if (valor === undefined || valor === null) {
-    throw new AppError('O campo "valor_total_centavos" é obrigatório', 400);
-  }
-
-  if (typeof valor !== 'number' || !Number.isSafeInteger(valor) || valor < 0) {
-    throw new AppError('O campo "valor_total_centavos" deve ser um número inteiro maior ou igual a zero', 400);
-  }
-
-  return valor;
+function calcularValorTotalCentavos(valorDiariaCentavos, checkin, checkout) {
+  const [anoIn, mesIn, diaIn] = checkin.split('-').map(Number);
+  const [anoOut, mesOut, diaOut] = checkout.split('-').map(Number);
+  const noites = (Date.UTC(anoOut, mesOut - 1, diaOut) - Date.UTC(anoIn, mesIn - 1, diaIn)) / MS_POR_DIA;
+  return valorDiariaCentavos * noites;
 }
 
 function validarDataIso(valor, campo) {
@@ -101,12 +98,20 @@ function validarDataIso(valor, campo) {
 }
 
 /**
- * Valida os campos obrigatórios da reserva e devolve um objeto limpo
- * (campos desconhecidos são descartados).
+ * Valida os campos obrigatórios da reserva e devolve um objeto limpo.
+ * Rejeita explicitamente `valor_total_centavos` e `status` quando enviados pelo cliente.
  */
 function validarDadosReserva(dados) {
   if (dados === null || typeof dados !== 'object' || Array.isArray(dados)) {
     throw new AppError('Corpo da requisição inválido: informe os dados da reserva', 400);
+  }
+
+  if (dados.valor_total_centavos !== undefined) {
+    throw new AppError('O campo "valor_total_centavos" é calculado automaticamente e não deve ser informado', 400);
+  }
+
+  if (dados.status !== undefined) {
+    throw new AppError('O campo "status" não deve ser informado nesta operação; utilize as rotas de transição de status', 400);
   }
 
   const quartoId = validarInteiroPositivo(dados.quarto_id, 'quarto_id');
@@ -118,26 +123,15 @@ function validarDadosReserva(dados) {
     throw new AppError('A data de checkout deve ser posterior à data de checkin', 400);
   }
 
-  const valorTotalCentavos = validarValorTotalCentavos(dados.valor_total_centavos);
-
-  if (dados.status === undefined || dados.status === null) {
-    throw new AppError('O campo "status" é obrigatório', 400);
-  }
-  if (!STATUS_VALIDOS.includes(dados.status)) {
-    throw new AppError(`O campo "status" deve ser um destes valores: ${STATUS_VALIDOS.join(', ')}`, 400);
-  }
-
   return {
     quarto_id: quartoId,
     cliente_id: clienteId,
     checkin,
     checkout,
-    valor_total_centavos: valorTotalCentavos,
-    status: dados.status,
   };
 }
 
-function verificarEntidadesEDisponibilidade(reserva, ignorarReservaId = null, exigirQuartoDisponivel = true) {
+function verificarEntidadesEDisponibilidade(reserva, ignorarReservaId = null) {
   const quarto = reservaModel.findQuartoById(reserva.quarto_id);
   if (!quarto) {
     throw new AppError('Quarto não encontrado', 404);
@@ -148,21 +142,21 @@ function verificarEntidadesEDisponibilidade(reserva, ignorarReservaId = null, ex
     throw new AppError('Cliente não encontrado', 404);
   }
 
-  if (exigirQuartoDisponivel && quarto.status === 'manutencao') {
+  if (quarto.status === 'manutencao') {
     throw new AppError(MSG_QUARTO_MANUTENCAO, 409);
   }
 
-  if (reserva.status !== 'cancelada') {
-    const conflito = reservaModel.findConflitoDatas(
-      reserva.quarto_id,
-      reserva.checkin,
-      reserva.checkout,
-      ignorarReservaId
-    );
-    if (conflito) {
-      throw new AppError(MSG_CONFLITO_DATAS, 409);
-    }
+  const conflito = reservaModel.findConflitoDatas(
+    reserva.quarto_id,
+    reserva.checkin,
+    reserva.checkout,
+    ignorarReservaId
+  );
+  if (conflito) {
+    throw new AppError(MSG_CONFLITO_DATAS, 409);
   }
+
+  return quarto;
 }
 
 /**
@@ -192,32 +186,68 @@ function buscarPorId(id) {
 /**
  * Cria uma reserva após validar os dados, existência de quarto/cliente,
  * status do quarto e ausência de conflito de datas.
+ * O valor total é calculado automaticamente e toda reserva nasce como 'pendente'.
  */
 function criar(dados) {
   const reserva = validarDadosReserva(dados);
 
   return executar(() => {
-    verificarEntidadesEDisponibilidade(reserva, null, true);
-    return reservaModel.create(reserva);
+    const quarto = verificarEntidadesEDisponibilidade(reserva, null);
+    const valorTotalCentavos = calcularValorTotalCentavos(
+      quarto.valor_diaria_centavos,
+      reserva.checkin,
+      reserva.checkout
+    );
+
+    return reservaModel.create({
+      ...reserva,
+      valor_total_centavos: valorTotalCentavos,
+      status: 'pendente',
+    });
   }, 'Quarto ou cliente referenciado não existe');
 }
 
 /**
- * Atualização completa (PUT): exige os seis campos.
- * Ignora a própria reserva ao checar conflito de datas.
+ * Atualização de dados cadastrais (PUT): não altera status.
+ * Preserva o valor original quando quarto_id, checkin e checkout não mudam;
+ * recalcula quando algum deles muda e bloqueia (409) se ficar abaixo do total já pago.
  */
 function atualizar(id, dados) {
   const idValido = validarId(id);
   const reserva = validarDadosReserva(dados);
 
   return executar(() => {
-    if (!reservaModel.findById(idValido)) {
+    const existente = reservaModel.findById(idValido);
+    if (!existente) {
       throw new AppError('Reserva não encontrada', 404);
     }
 
-    verificarEntidadesEDisponibilidade(reserva, idValido, reserva.status !== 'cancelada');
+    if (existente.status === 'cancelada' || existente.status === 'concluida') {
+      throw new AppError('Não é possível editar uma reserva cancelada ou concluída', 409);
+    }
 
-    const atualizada = reservaModel.update(idValido, reserva);
+    const quarto = verificarEntidadesEDisponibilidade(reserva, idValido);
+
+    const alterouCalculo =
+      reserva.quarto_id !== existente.quarto_id ||
+      reserva.checkin !== existente.checkin ||
+      reserva.checkout !== existente.checkout;
+
+    const valorTotalCentavos = alterouCalculo
+      ? calcularValorTotalCentavos(quarto.valor_diaria_centavos, reserva.checkin, reserva.checkout)
+      : existente.valor_total_centavos;
+
+    if (alterouCalculo) {
+      const totalPago = reservaModel.sumPagamentosByReservaId(idValido);
+      if (valorTotalCentavos < totalPago) {
+        throw new AppError(MSG_VALOR_INFERIOR_PAGO, 409);
+      }
+    }
+
+    const atualizada = reservaModel.update(idValido, {
+      ...reserva,
+      valor_total_centavos: valorTotalCentavos,
+    });
     if (!atualizada) {
       throw new AppError('Reserva não encontrada', 404);
     }
@@ -227,7 +257,7 @@ function atualizar(id, dados) {
 }
 
 /**
- * Realiza check-in (transiciona status para 'confirmada').
+ * Realiza check-in (transiciona status exclusivamente de 'pendente' para 'confirmada').
  */
 function realizarCheckin(id) {
   const idValido = validarId(id);
@@ -236,6 +266,9 @@ function realizarCheckin(id) {
     const reserva = reservaModel.findById(idValido);
     if (!reserva) {
       throw new AppError('Reserva não encontrada', 404);
+    }
+    if (reserva.status === 'confirmada') {
+      throw new AppError('O check-in desta reserva já foi realizado', 409);
     }
     if (reserva.status === 'cancelada') {
       throw new AppError('Não é possível realizar check-in de uma reserva cancelada', 409);
@@ -266,8 +299,7 @@ function realizarCheckin(id) {
 }
 
 /**
- * Realiza check-out (transiciona status para 'concluida').
- * Bloqueia check-out direto de reserva cancelada (409).
+ * Realiza check-out (transiciona status exclusivamente de 'confirmada' para 'concluida').
  */
 function realizarCheckout(id) {
   const idValido = validarId(id);
@@ -277,8 +309,14 @@ function realizarCheckout(id) {
     if (!reserva) {
       throw new AppError('Reserva não encontrada', 404);
     }
+    if (reserva.status === 'pendente') {
+      throw new AppError('Não é possível realizar check-out sem antes realizar o check-in', 409);
+    }
     if (reserva.status === 'cancelada') {
       throw new AppError('Não é possível realizar check-out de uma reserva cancelada', 409);
+    }
+    if (reserva.status === 'concluida') {
+      throw new AppError('O check-out desta reserva já foi realizado', 409);
     }
 
     const atualizada = reservaModel.update(idValido, { status: 'concluida' });
@@ -290,7 +328,8 @@ function realizarCheckout(id) {
 }
 
 /**
- * Cancela uma reserva (transiciona status para 'cancelada').
+ * Cancela uma reserva (transiciona de 'pendente' ou 'confirmada' para 'cancelada').
+ * Bloqueia (409) se já estiver cancelada, concluída ou possuir pagamentos registrados.
  */
 function cancelar(id) {
   const idValido = validarId(id);
@@ -300,8 +339,14 @@ function cancelar(id) {
     if (!reserva) {
       throw new AppError('Reserva não encontrada', 404);
     }
+    if (reserva.status === 'cancelada') {
+      throw new AppError('A reserva já está cancelada', 409);
+    }
     if (reserva.status === 'concluida') {
       throw new AppError('Não é possível cancelar uma reserva já concluída', 409);
+    }
+    if (reservaModel.hasPagamentos(idValido)) {
+      throw new AppError(MSG_CANCELAR_COM_PAGAMENTOS, 409);
     }
 
     const atualizada = reservaModel.update(idValido, { status: 'cancelada' });

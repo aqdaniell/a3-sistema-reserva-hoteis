@@ -75,14 +75,27 @@ function validarDadosPagamento(dados) {
   return { reserva_id: reservaId, valor_centavos: valorCentavos, data_pagamento: data, metodo: dados.metodo };
 }
 
-/** Garante que a reserva existe e não está cancelada. */
-function validarReserva(reservaId) {
+/**
+ * Garante que a reserva existe, não está cancelada e que a soma dos pagamentos
+ * (incluindo o novo valor) não ultrapassa o valor_total_centavos da reserva.
+ * Reservas concluídas só aceitam pagamentos enquanto houver saldo pendente.
+ */
+function validarReserva(reservaId, valorCentavos, ignorarPagamentoId = null) {
   const reserva = pagamentoModel.findReservaById(reservaId);
   if (!reserva) {
     throw new AppError('Reserva não encontrada', 404);
   }
   if (reserva.status === 'cancelada') {
     throw new AppError('Não é possível registrar pagamento para uma reserva cancelada', 409);
+  }
+
+  const pagamentosExistentes = pagamentoModel.findByReservaId(reservaId);
+  const totalPagoOutros = pagamentosExistentes
+    .filter((item) => item.id !== ignorarPagamentoId)
+    .reduce((acumulador, item) => acumulador + item.valor_centavos, 0);
+
+  if (totalPagoOutros + valorCentavos > reserva.valor_total_centavos) {
+    throw new AppError('A soma dos pagamentos não pode ultrapassar o valor total da reserva', 409);
   }
 }
 
@@ -101,11 +114,11 @@ function buscarPorId(id) {
   });
 }
 
-/** Cria um pagamento para uma reserva existente e não cancelada. */
+/** Cria um pagamento para uma reserva existente, não cancelada e com saldo disponível. */
 function criar(dados) {
   const pagamento = validarDadosPagamento(dados);
   return executar(() => {
-    validarReserva(pagamento.reserva_id);
+    validarReserva(pagamento.reserva_id, pagamento.valor_centavos, null);
     return pagamentoModel.create(pagamento);
   });
 }
@@ -116,7 +129,7 @@ function atualizar(id, dados) {
   const pagamento = validarDadosPagamento(dados);
   return executar(() => {
     if (!pagamentoModel.findById(idValido)) throw new AppError(MSG_NAO_ENCONTRADO, 404);
-    validarReserva(pagamento.reserva_id);
+    validarReserva(pagamento.reserva_id, pagamento.valor_centavos, idValido);
     const atualizado = pagamentoModel.update(idValido, pagamento);
     if (!atualizado) throw new AppError(MSG_NAO_ENCONTRADO, 404);
     return atualizado;
