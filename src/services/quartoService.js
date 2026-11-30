@@ -7,6 +7,8 @@ const CODIGOS_UNIQUE = ['SQLITE_CONSTRAINT_UNIQUE'];
 const CODIGO_FOREIGN_KEY = 'SQLITE_CONSTRAINT_FOREIGNKEY';
 
 const MSG_NUMERO_DUPLICADO = 'Já existe um quarto cadastrado com este número';
+const MSG_MANUTENCAO_COM_RESERVAS_ATIVAS =
+  'Não é possível colocar o quarto em manutenção pois existem reservas ativas vinculadas a ele';
 const MSG_COM_RESERVAS =
   'Não é possível excluir o quarto pois existem reservas vinculadas a ele. ' +
   'Altere o status do quarto para "manutencao" caso ele não deva mais receber reservas';
@@ -160,6 +162,10 @@ function atualizar(id, dados) {
     const existente = quartoModel.findByNumero(quarto.numero);
     if (existente && existente.id !== idValido) {
       throw new AppError(MSG_NUMERO_DUPLICADO, 409);
+    }
+
+    if (quarto.status === 'manutencao' && quartoModel.hasReservasAtivas(idValido)) {
+      throw new AppError(MSG_MANUTENCAO_COM_RESERVAS_ATIVAS, 409);
     }
 
     const atualizado = quartoModel.update(idValido, quarto);

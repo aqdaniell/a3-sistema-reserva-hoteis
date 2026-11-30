@@ -23,7 +23,7 @@ const criarReserva = (quartoId, status = 'confirmada') => {
   const db = getDatabase();
   const clienteId = db
     .prepare('INSERT INTO clientes (nome, cpf) VALUES (?, ?)')
-    .run('Maria', '11111111111').lastInsertRowid;
+    .run('Maria', '52998224725').lastInsertRowid;
 
   return db
     .prepare(
@@ -256,5 +256,28 @@ describe('quartoModel.hasReservas', () => {
 
   it('retorna false para quarto inexistente', () => {
     expect(quartoModel.hasReservas(9999)).toBe(false);
+  });
+});
+
+describe('quartoModel.hasReservasAtivas', () => {
+  it.each(['pendente', 'confirmada'])('retorna true quando existe reserva "%s" vinculada ao quarto', (status) => {
+    const { id } = quartoModel.create(quartoBase());
+    criarReserva(id, status);
+
+    expect(quartoModel.hasReservasAtivas(id)).toBe(true);
+  });
+
+  it.each(['cancelada', 'concluida'])('retorna false quando existe apenas reserva "%s"', (status) => {
+    const { id } = quartoModel.create(quartoBase());
+    criarReserva(id, status);
+
+    expect(quartoModel.hasReservasAtivas(id)).toBe(false);
+  });
+
+  it('retorna false quando não há reservas ou o quarto não existe', () => {
+    const { id } = quartoModel.create(quartoBase());
+
+    expect(quartoModel.hasReservasAtivas(id)).toBe(false);
+    expect(quartoModel.hasReservasAtivas(9999)).toBe(false);
   });
 });

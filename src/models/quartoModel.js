@@ -94,6 +94,18 @@ function hasReservas(id) {
   return getDatabase().prepare('SELECT 1 FROM reservas WHERE quarto_id = ? LIMIT 1').get(id) !== undefined;
 }
 
+/**
+ * @param {number} id
+ * @returns {boolean} true se existir ao menos uma reserva ativa (não cancelada nem concluída) vinculada ao quarto.
+ */
+function hasReservasAtivas(id) {
+  return (
+    getDatabase()
+      .prepare("SELECT 1 FROM reservas WHERE quarto_id = ? AND status NOT IN ('cancelada', 'concluida') LIMIT 1")
+      .get(id) !== undefined
+  );
+}
+
 module.exports = {
   findAll,
   findById,
@@ -102,4 +114,5 @@ module.exports = {
   update,
   remove,
   hasReservas,
+  hasReservasAtivas,
 };

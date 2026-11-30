@@ -6,6 +6,7 @@ jest.mock('../src/models/quartoModel', () => ({
   update: jest.fn(),
   remove: jest.fn(),
   hasReservas: jest.fn(),
+  hasReservasAtivas: jest.fn(),
 }));
 
 const quartoModel = require('../src/models/quartoModel');
@@ -203,10 +204,22 @@ describe('quartoService.atualizar', () => {
     const novos = { numero: 202, tipo: 'suite', status: 'manutencao', valor_diaria_centavos: 50000 };
     quartoModel.findById.mockReturnValue(quartoSalvo());
     quartoModel.findByNumero.mockReturnValue(null);
+    quartoModel.hasReservasAtivas.mockReturnValue(false);
     quartoModel.update.mockReturnValue({ id: 1, ...novos });
 
     expect(quartoService.atualizar(1, novos)).toEqual({ id: 1, ...novos });
+    expect(quartoModel.hasReservasAtivas).toHaveBeenCalledWith(1);
     expect(quartoModel.update).toHaveBeenCalledWith(1, novos);
+  });
+
+  it('lança 409 ao tentar colocar em manutenção um quarto com reservas ativas', () => {
+    const novos = { numero: 101, tipo: 'solteiro', status: 'manutencao', valor_diaria_centavos: 15000 };
+    quartoModel.findById.mockReturnValue(quartoSalvo());
+    quartoModel.findByNumero.mockReturnValue(quartoSalvo());
+    quartoModel.hasReservasAtivas.mockReturnValue(true);
+
+    esperarAppError(() => quartoService.atualizar(1, novos), 409, /reservas ativas/i);
+    expect(quartoModel.update).not.toHaveBeenCalled();
   });
 
   it.each(['numero', 'tipo', 'status', 'valor_diaria_centavos'])('exige o campo obrigatório "%s"', (campo) => {
