@@ -1,4 +1,7 @@
 # a3-sistema-reserva-hoteis
+
+[![CI](https://github.com/aqdaniell/a3-sistema-reserva-hoteis/actions/workflows/ci.yml/badge.svg)](https://github.com/aqdaniell/a3-sistema-reserva-hoteis/actions/workflows/ci.yml)
+
 Sistema de reserva e gestão de hotéis — Projeto A3 UNISUL
 
 ---
@@ -87,10 +90,10 @@ npm start
 npm test
 ```
 
-Para gerar o relatório de cobertura:
+Para gerar o relatório de cobertura (verificando o mínimo global de 75% de linhas em `src/**/*.js`):
 
 ```bash
-npm test -- --coverage
+npm run test:coverage
 ```
 
 > Durante os testes, o banco SQLite é criado em memória (`:memory:`), sem afetar o arquivo `database.sqlite` usado na execução normal.
@@ -100,8 +103,19 @@ npm test -- --coverage
 Caso não possua o compilador C++ instalado no host (por exemplo, no Windows):
 
 ```bash
-docker run --rm -v "${PWD}:/app" -v /app/node_modules -v /app/coverage -w /app node:24 sh -c "npm ci && npm test -- --coverage"
+docker run --rm -v "${PWD}:/app" -v /app/node_modules -v /app/coverage -w /app node:24 sh -c "npm ci && npm run test:coverage"
 ```
+
+---
+
+## Integração Contínua (CI) e Cobertura
+
+O projeto utiliza **GitHub Actions** ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) para executar automaticamente a suíte de testes e validar a cobertura de código de produção (`src/**/*.js`):
+
+- **Quando executa:** em todo `push` na branch `main` e em todo `Pull Request` com destino `main` (ambiente `ubuntu-latest` com Node.js 24).
+- **Comando executado:** `npm ci` seguido de `npm run test:coverage`.
+- **Limite mínimo exigido:** **75% de cobertura global de linhas** (`coverageThreshold.global.lines: 75` em `jest.config.js`). O workflow falha automaticamente se qualquer teste falhar ou se a cobertura ficar abaixo de 75%.
+- **Onde consultar os resultados:** na aba **Actions** do repositório no GitHub e na seção de *Checks* de cada Pull Request.
 
 ---
 
