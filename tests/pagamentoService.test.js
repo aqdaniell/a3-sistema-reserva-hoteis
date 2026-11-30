@@ -22,7 +22,8 @@ function esperarErro(fn, statusCode, message) {
 beforeEach(() => {
   jest.resetAllMocks();
   pagamentoModel.findById.mockReturnValue(pagamento);
-  pagamentoModel.findReservaById.mockReturnValue({ id: 1, status: 'confirmada' });
+  pagamentoModel.findReservaById.mockReturnValue({ id: 1, status: 'confirmada', valor_total_centavos: 60000 });
+  pagamentoModel.findByReservaId.mockReturnValue([]);
   pagamentoModel.findAll.mockReturnValue([pagamento]);
   pagamentoModel.create.mockReturnValue(pagamento);
   pagamentoModel.update.mockReturnValue(pagamento);
@@ -102,10 +103,43 @@ describe('pagamentoService — criação e atualização', () => {
     expect(pagamentoModel.create).toHaveBeenCalledWith(limpo);
     expect(pagamentoModel.update).toHaveBeenCalledWith(1, limpo);
   });
-  it.each(['pendente', 'confirmada', 'concluida'])('aceita reserva %s', (status) => {
-    pagamentoModel.findReservaById.mockReturnValue({ id: 1, status });
+  it.each(['pendente', 'confirmada', 'concluida'])('aceita reserva %s com saldo pendente', (status) => {
+    pagamentoModel.findReservaById.mockReturnValue({ id: 1, status, valor_total_centavos: 60000 });
     expect(pagamentoService.criar(dados)).toEqual(pagamento);
     expect(pagamentoService.atualizar(1, dados)).toEqual(pagamento);
+  });
+  it('permite pagamentos parciais até atingir exatamente o valor total da reserva', () => {
+    pagamentoModel.findReservaById.mockReturnValue({ id: 1, status: 'confirmada', valor_total_centavos: 60000 });
+    pagamentoModel.findByReservaId.mockReturnValue([{ id: 10, reserva_id: 1, valor_centavos: 45000 }]);
+    expect(pagamentoService.criar({ ...dados, valor_centavos: 15000 })).toEqual(pagamento);
+  });
+  it('bloqueia com 409 quando a soma dos pagamentos ultrapassa o valor total (incluindo reserva concluída já quitada)', () => {
+    const msg = 'A soma dos pagamentos não pode ultrapassar o valor total da reserva';
+    pagamentoModel.findReservaById.mockReturnValue({ id: 1, status: 'confirmada', valor_total_centavos: 60000 });
+    pagamentoModel.findByReservaId.mockReturnValue([{ id: 10, reserva_id: 1, valor_centavos: 50000 }]);
+    esperarErro(() => pagamentoService.criar({ ...dados, valor_centavos: 10001 }), 409, msg);
+
+    pagamentoModel.findReservaById.mockReturnValue({ id: 1, status: 'concluida', valor_total_centavos: 60000 });
+    pagamentoModel.findByReservaId.mockReturnValue([{ id: 10, reserva_id: 1, valor_centavos: 60000 }]);
+    esperarErro(() => pagamentoService.criar({ ...dados, valor_centavos: 1 }), 409, msg);
+    expect(pagamentoModel.create).not.toHaveBeenCalled();
+  });
+  it('desconsidera o próprio pagamento ao validar o limite no PUT e bloqueia se exceder', () => {
+    pagamentoModel.findReservaById.mockReturnValue({ id: 1, status: 'confirmada', valor_total_centavos: 60000 });
+    pagamentoModel.findByReservaId.mockReturnValue([
+      { id: 1, reserva_id: 1, valor_centavos: 40000 },
+      { id: 2, reserva_id: 1, valor_centavos: 20000 },
+    ]);
+
+    // Ajustar pagamento 1 de 40000 para 40000 (outros = 20000, total = 60000) -> OK
+    expect(pagamentoService.atualizar(1, { ...dados, valor_centavos: 40000 })).toEqual(pagamento);
+
+    // Ajustar pagamento 1 para 40001 (outros = 20000, total = 60001 > 60000) -> 409
+    esperarErro(
+      () => pagamentoService.atualizar(1, { ...dados, valor_centavos: 40001 }),
+      409,
+      'A soma dos pagamentos não pode ultrapassar o valor total da reserva'
+    );
   });
   it('retorna 404 para reserva inexistente', () => {
     pagamentoModel.findReservaById.mockReturnValue(null);

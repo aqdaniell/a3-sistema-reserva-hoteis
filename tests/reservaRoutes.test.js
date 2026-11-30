@@ -218,8 +218,6 @@ describe('Reservas API — integração ponta a ponta com banco em memória', ()
     cliente_id: clienteId,
     checkin: '2026-12-05',
     checkout: '2026-12-10',
-    valor_total_centavos: 75000,
-    status: 'pendente',
     ...overrides,
   });
 
@@ -242,6 +240,8 @@ describe('Reservas API — integração ponta a ponta com banco em memória', ()
     expect(criada.body).toEqual({
       id: 1,
       ...payloadBase(quartoId, clienteId),
+      valor_total_centavos: 75000,
+      status: 'pendente',
     });
 
     const lista = await request(realApp).get('/reservas');
@@ -255,12 +255,15 @@ describe('Reservas API — integração ponta a ponta com banco em memória', ()
     const payloadAtualizacao = payloadBase(quartoId, clienteId, {
       checkin: '2026-12-12',
       checkout: '2026-12-16',
-      valor_total_centavos: 60000,
-      status: 'confirmada',
     });
     const atualizada = await request(realApp).put('/reservas/1').send(payloadAtualizacao);
     expect(atualizada.status).toBe(200);
-    expect(atualizada.body).toEqual({ id: 1, ...payloadAtualizacao });
+    expect(atualizada.body).toEqual({
+      id: 1,
+      ...payloadAtualizacao,
+      valor_total_centavos: 60000,
+      status: 'pendente',
+    });
 
     const excluida = await request(realApp).delete('/reservas/1');
     expect(excluida.status).toBe(204);
@@ -271,18 +274,50 @@ describe('Reservas API — integração ponta a ponta com banco em memória', ()
     expect(aposExclusao.body).toEqual([]);
   });
 
-  it('executa o ciclo de vida completo (check-in e check-out) e bloqueia check-out de reserva cancelada', async () => {
+  it('rejeita valor_total_centavos e status enviados no POST e PUT com 400', async () => {
+    const quartoId = criarQuartoNoBanco(101);
+    const clienteId = criarClienteNoBanco('12345678909');
+
+    expect(
+      (await request(realApp).post('/reservas').send(payloadBase(quartoId, clienteId, { valor_total_centavos: 100 }))).status
+    ).toBe(400);
+    expect(
+      (await request(realApp).post('/reservas').send(payloadBase(quartoId, clienteId, { status: 'pendente' }))).status
+    ).toBe(400);
+
+    const criada = await request(realApp).post('/reservas').send(payloadBase(quartoId, clienteId));
+    expect(
+      (await request(realApp).put(`/reservas/${criada.body.id}`).send(payloadBase(quartoId, clienteId, { valor_total_centavos: 100 }))).status
+    ).toBe(400);
+    expect(
+      (await request(realApp).put(`/reservas/${criada.body.id}`).send(payloadBase(quartoId, clienteId, { status: 'confirmada' }))).status
+    ).toBe(400);
+  });
+
+  it('executa o ciclo de vida completo (check-in e check-out) e bloqueia transições inválidas ou repetidas com 409', async () => {
     const quartoId = criarQuartoNoBanco(101);
     const clienteId = criarClienteNoBanco('12345678909');
 
     const reserva1 = await request(realApp).post('/reservas').send(payloadBase(quartoId, clienteId));
+    expect(reserva1.body.status).toBe('pendente');
+
+    // Check-out direto de pendente -> 409
+    expect((await request(realApp).patch(`/reservas/${reserva1.body.id}/checkout`)).status).toBe(409);
+
     const checkin = await request(realApp).patch(`/reservas/${reserva1.body.id}/checkin`);
     expect(checkin.status).toBe(200);
     expect(checkin.body.status).toBe('confirmada');
 
+    // Repetição de check-in -> 409
+    expect((await request(realApp).patch(`/reservas/${reserva1.body.id}/checkin`)).status).toBe(409);
+
     const checkout = await request(realApp).patch(`/reservas/${reserva1.body.id}/checkout`);
     expect(checkout.status).toBe(200);
     expect(checkout.body.status).toBe('concluida');
+
+    // Repetição de check-out e edição de concluída -> 409
+    expect((await request(realApp).patch(`/reservas/${reserva1.body.id}/checkout`)).status).toBe(409);
+    expect((await request(realApp).put(`/reservas/${reserva1.body.id}`).send(payloadBase(quartoId, clienteId))).status).toBe(409);
 
     const reserva2 = await request(realApp)
       .post('/reservas')
@@ -291,9 +326,12 @@ describe('Reservas API — integração ponta a ponta com banco em memória', ()
     expect(cancelada.status).toBe(200);
     expect(cancelada.body.status).toBe('cancelada');
 
+    // Repetição de cancelar, check-out e edição de cancelada -> 409
+    expect((await request(realApp).patch(`/reservas/${reserva2.body.id}/cancelar`)).status).toBe(409);
     const checkoutCancelada = await request(realApp).patch(`/reservas/${reserva2.body.id}/checkout`);
     expect(checkoutCancelada.status).toBe(409);
     expect(checkoutCancelada.body.status).toBe('error');
+    expect((await request(realApp).put(`/reservas/${reserva2.body.id}`).send(payloadBase(quartoId, clienteId))).status).toBe(409);
 
     const novaNoMesmoPeriodo = await request(realApp)
       .post('/reservas')
@@ -340,20 +378,26 @@ describe('Reservas API — integração ponta a ponta com banco em memória', ()
     expect(semCliente.status).toBe(404);
   });
 
-  it('PUT /reservas/:id mantendo o próprio período retorna 200 e conflito com outra retorna 409', async () => {
+  it('PUT /reservas/:id mantendo o próprio período retorna 200 (preservando valor) e conflito com outra retorna 409', async () => {
     const quartoId = criarQuartoNoBanco(101);
     const clienteId = criarClienteNoBanco('12345678909');
+    const cliente2Id = criarClienteNoBanco('98765432100', 'João Souza');
 
     const primeira = await request(realApp).post('/reservas').send(payloadBase(quartoId, clienteId));
     const segunda = await request(realApp)
       .post('/reservas')
       .send(payloadBase(quartoId, clienteId, { checkin: '2026-12-12', checkout: '2026-12-15' }));
 
+    // Altera a diária do quarto no banco; ao editar apenas cliente_id, o valor original deve ser preservado
+    getDatabase().prepare('UPDATE quartos SET valor_diaria_centavos = 30000 WHERE id = ?').run(quartoId);
+
     const mantemPeriodo = await request(realApp)
       .put(`/reservas/${primeira.body.id}`)
-      .send(payloadBase(quartoId, clienteId, { status: 'confirmada' }));
+      .send(payloadBase(quartoId, cliente2Id));
     expect(mantemPeriodo.status).toBe(200);
-    expect(mantemPeriodo.body.status).toBe('confirmada');
+    expect(mantemPeriodo.body.cliente_id).toBe(cliente2Id);
+    expect(mantemPeriodo.body.valor_total_centavos).toBe(75000);
+    expect(mantemPeriodo.body.status).toBe('pendente');
 
     const conflito = await request(realApp)
       .put(`/reservas/${segunda.body.id}`)
@@ -378,7 +422,7 @@ describe('Reservas API — integração ponta a ponta com banco em memória', ()
     expect(delRes.body).toEqual({ status: 'error', message: 'Reserva não encontrada' });
   });
 
-  it('DELETE /reservas/:id com pagamento vinculado retorna 409', async () => {
+  it('DELETE e PATCH /cancelar de reserva com pagamento vinculado retornam 409, e PUT abaixo do pago retorna 409', async () => {
     const quartoId = criarQuartoNoBanco(101);
     const clienteId = criarClienteNoBanco('12345678909');
     const criada = await request(realApp).post('/reservas').send(payloadBase(quartoId, clienteId));
@@ -386,15 +430,25 @@ describe('Reservas API — integração ponta a ponta com banco em memória', ()
     getDatabase()
       .prepare(
         `INSERT INTO pagamentos (reserva_id, valor_centavos, data_pagamento, metodo)
-         VALUES (?, 15000, '2026-12-05', 'pix')`
+         VALUES (?, 45000, '2026-12-05', 'pix')`
       )
       .run(criada.body.id);
 
-    const resposta = await request(realApp).delete(`/reservas/${criada.body.id}`);
+    const respostaDelete = await request(realApp).delete(`/reservas/${criada.body.id}`);
+    expect(respostaDelete.status).toBe(409);
+    expect(respostaDelete.body.status).toBe('error');
+    expect(respostaDelete.body.message).toMatch(/pagamentos vinculados/i);
 
-    expect(resposta.status).toBe(409);
-    expect(resposta.body.status).toBe('error');
-    expect(resposta.body.message).toMatch(/pagamentos vinculados/i);
+    const respostaCancelar = await request(realApp).patch(`/reservas/${criada.body.id}/cancelar`);
+    expect(respostaCancelar.status).toBe(409);
+    expect(respostaCancelar.body.message).toMatch(/pagamentos vinculados/i);
+
+    // 2 noites × 15000 = 30000 < 45000 já pagos
+    const respostaPutMenor = await request(realApp)
+      .put(`/reservas/${criada.body.id}`)
+      .send(payloadBase(quartoId, clienteId, { checkout: '2026-12-07' }));
+    expect(respostaPutMenor.status).toBe(409);
+    expect(respostaPutMenor.body.message).toMatch(/inferior ao total já pago/i);
   });
 
   it('POST /reservas com datas inválidas ou JSON malformado retorna 400', async () => {

@@ -333,7 +333,7 @@ describe('Quartos API — integração ponta a ponta com banco em memória', () 
     const db = getDatabase();
     const clienteId = db
       .prepare('INSERT INTO clientes (nome, cpf) VALUES (?, ?)')
-      .run('Maria', '11111111111').lastInsertRowid;
+      .run('Maria', '52998224725').lastInsertRowid;
     db.prepare(
       `INSERT INTO reservas (quarto_id, cliente_id, checkin, checkout, valor_total_centavos, status)
        VALUES (?, ?, '2026-12-01', '2026-12-03', 80000, 'cancelada')`
@@ -343,6 +343,35 @@ describe('Quartos API — integração ponta a ponta com banco em memória', () 
     expect(resposta.status).toBe(409);
     expect(resposta.body.status).toBe('error');
     expect(resposta.body.message).toMatch(/reservas vinculadas/i);
+  });
+
+  it('bloqueia PUT para manutencao com reserva ativa (409) e permite quando restam apenas canceladas/concluidas (200)', async () => {
+    const criado = await request(realApp).post('/quartos').send(
+      payloadBase({ numero: 205, tipo: 'casal', valor_diaria_centavos: 25000 })
+    );
+
+    const db = getDatabase();
+    const clienteId = db
+      .prepare('INSERT INTO clientes (nome, cpf) VALUES (?, ?)')
+      .run('Maria', '52998224725').lastInsertRowid;
+    const reservaId = db.prepare(
+      `INSERT INTO reservas (quarto_id, cliente_id, checkin, checkout, valor_total_centavos, status)
+       VALUES (?, ?, '2026-12-01', '2026-12-03', 50000, 'confirmada')`
+    ).run(criado.body.id, clienteId).lastInsertRowid;
+
+    const bloqueado = await request(realApp)
+      .put(`/quartos/${criado.body.id}`)
+      .send(payloadBase({ numero: 205, tipo: 'casal', status: 'manutencao', valor_diaria_centavos: 25000 }));
+    expect(bloqueado.status).toBe(409);
+    expect(bloqueado.body.message).toMatch(/reservas ativas/i);
+
+    db.prepare("UPDATE reservas SET status = 'concluida' WHERE id = ?").run(reservaId);
+
+    const permitido = await request(realApp)
+      .put(`/quartos/${criado.body.id}`)
+      .send(payloadBase({ numero: 205, tipo: 'casal', status: 'manutencao', valor_diaria_centavos: 25000 }));
+    expect(permitido.status).toBe(200);
+    expect(permitido.body.status).toBe('manutencao');
   });
 
   it('retorna 400 ao enviar payload inválido no POST /quartos', async () => {

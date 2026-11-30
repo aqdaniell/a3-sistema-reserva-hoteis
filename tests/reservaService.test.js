@@ -5,6 +5,7 @@ jest.mock('../src/models/reservaModel', () => ({
   update: jest.fn(),
   remove: jest.fn(),
   hasPagamentos: jest.fn(),
+  sumPagamentosByReservaId: jest.fn(),
   findQuartoById: jest.fn(),
   findClienteById: jest.fn(),
   findConflitoDatas: jest.fn(),
@@ -19,11 +20,15 @@ const dadosValidos = () => ({
   cliente_id: 1,
   checkin: '2026-12-05',
   checkout: '2026-12-10',
-  valor_total_centavos: 75000,
-  status: 'pendente',
 });
 
-const reservaSalva = (extra = {}) => ({ id: 1, ...dadosValidos(), ...extra });
+const reservaSalva = (extra = {}) => ({
+  id: 1,
+  ...dadosValidos(),
+  valor_total_centavos: 75000,
+  status: 'pendente',
+  ...extra,
+});
 
 const quartoDisponivel = (extra = {}) => ({
   id: 1,
@@ -47,6 +52,7 @@ function configurarMocksDisponiveis() {
   reservaModel.findQuartoById.mockReturnValue(quartoDisponivel());
   reservaModel.findClienteById.mockReturnValue(clienteExistente());
   reservaModel.findConflitoDatas.mockReturnValue(null);
+  reservaModel.sumPagamentosByReservaId.mockReturnValue(0);
 }
 
 /** Executa `fn` e devolve o erro lançado (falha o teste se nada for lançado). */
@@ -203,16 +209,9 @@ describe('reservaService.criar — validação de campos', () => {
     });
   });
 
-  describe('valor_total_centavos', () => {
-    it('aceita valor_total_centavos igual a zero', () => {
-      configurarMocksDisponiveis();
-      reservaModel.create.mockImplementation((d) => ({ id: 1, ...d }));
-
-      expect(reservaService.criar({ ...dadosValidos(), valor_total_centavos: 0 }).valor_total_centavos).toBe(0);
-    });
-
-    it.each([-1, -100, 10.5, '75000', null, undefined, NaN, Infinity, true])(
-      'rejeita valor_total_centavos inválido (%p)',
+  describe('campos controlados pelo sistema (valor_total_centavos e status)', () => {
+    it.each([0, 75000, -1, null, '75000'])(
+      'rejeita valor_total_centavos enviado pelo cliente no POST (%p)',
       (valor) => {
         esperarAppError(
           () => reservaService.criar({ ...dadosValidos(), valor_total_centavos: valor }),
@@ -222,20 +221,14 @@ describe('reservaService.criar — validação de campos', () => {
         expect(reservaModel.create).not.toHaveBeenCalled();
       }
     );
-  });
 
-  describe('status', () => {
-    it.each(['pendente', 'confirmada', 'cancelada', 'concluida'])('aceita status "%s"', (status) => {
-      configurarMocksDisponiveis();
-      reservaModel.create.mockImplementation((d) => ({ id: 1, ...d }));
-
-      expect(reservaService.criar({ ...dadosValidos(), status }).status).toBe(status);
-    });
-
-    it.each(['aprovada', 'CONFIRMADA', ' pendente', '', 1, null, undefined])('rejeita status inválido (%p)', (status) => {
-      esperarAppError(() => reservaService.criar({ ...dadosValidos(), status }), 400, /status/);
-      expect(reservaModel.create).not.toHaveBeenCalled();
-    });
+    it.each(['pendente', 'confirmada', 'cancelada', 'concluida', 'invalido', null, ''])(
+      'rejeita status enviado pelo cliente no POST (%p)',
+      (status) => {
+        esperarAppError(() => reservaService.criar({ ...dadosValidos(), status }), 400, /status/);
+        expect(reservaModel.create).not.toHaveBeenCalled();
+      }
+    );
   });
 
   describe('corpo da requisição', () => {
@@ -247,14 +240,32 @@ describe('reservaService.criar — validação de campos', () => {
 });
 
 describe('reservaService.criar — regras de negócio', () => {
-  it('cria a reserva e devolve o registro do model descartando campos desconhecidos', () => {
+  it('calcula valor_total_centavos automaticamente (diária × noites), nasce pendente e descarta campos extras', () => {
     configurarMocksDisponiveis();
     reservaModel.create.mockReturnValue(reservaSalva());
 
     const criada = reservaService.criar({ ...dadosValidos(), id: 99, admin: true });
 
     expect(criada).toEqual(reservaSalva());
-    expect(reservaModel.create).toHaveBeenCalledWith(dadosValidos());
+    expect(reservaModel.create).toHaveBeenCalledWith({
+      ...dadosValidos(),
+      valor_total_centavos: 75000,
+      status: 'pendente',
+    });
+  });
+
+  it('calcula corretamente 1 noite e virada de mês/ano sem contar checkout como diária', () => {
+    configurarMocksDisponiveis();
+    reservaModel.findQuartoById.mockReturnValue(quartoDisponivel({ valor_diaria_centavos: 20000 }));
+    reservaModel.create.mockImplementation((d) => ({ id: 1, ...d }));
+
+    const umaNoite = reservaService.criar({
+      ...dadosValidos(),
+      checkin: '2026-12-31',
+      checkout: '2027-01-01',
+    });
+    expect(umaNoite.valor_total_centavos).toBe(20000);
+    expect(umaNoite.status).toBe('pendente');
   });
 
   it('lança 404 quando o quarto não existe', () => {
@@ -302,37 +313,93 @@ describe('reservaService.criar — regras de negócio', () => {
 });
 
 describe('reservaService.atualizar', () => {
-  it('atualiza todos os campos e devolve a reserva atualizada', () => {
+  it('recalcula valor_total_centavos quando quarto_id, checkin ou checkout mudam e não altera status', () => {
     const novos = {
       quarto_id: 2,
       cliente_id: 3,
       checkin: '2026-12-20',
       checkout: '2026-12-25',
-      valor_total_centavos: 100000,
-      status: 'confirmada',
     };
     reservaModel.findById.mockReturnValue(reservaSalva());
     configurarMocksDisponiveis();
-    reservaModel.update.mockReturnValue({ id: 1, ...novos });
+    reservaModel.findQuartoById.mockReturnValue(quartoDisponivel({ id: 2, valor_diaria_centavos: 20000 }));
+    reservaModel.update.mockReturnValue({ id: 1, ...novos, valor_total_centavos: 100000, status: 'pendente' });
 
-    expect(reservaService.atualizar(1, novos)).toEqual({ id: 1, ...novos });
+    expect(reservaService.atualizar(1, novos)).toEqual({
+      id: 1,
+      ...novos,
+      valor_total_centavos: 100000,
+      status: 'pendente',
+    });
     expect(reservaModel.findConflitoDatas).toHaveBeenCalledWith(2, '2026-12-20', '2026-12-25', 1);
-    expect(reservaModel.update).toHaveBeenCalledWith(1, novos);
+    expect(reservaModel.update).toHaveBeenCalledWith(1, { ...novos, valor_total_centavos: 100000 });
   });
 
-  it('permite atualizar mantendo o próprio período sem falso conflito', () => {
-    reservaModel.findById.mockReturnValue(reservaSalva());
+  it('preserva o valor_total_centavos original quando quarto_id, checkin e checkout não mudam (mesmo se a diária do quarto mudou)', () => {
+    reservaModel.findById.mockReturnValue(reservaSalva({ valor_total_centavos: 75000 }));
     configurarMocksDisponiveis();
-    reservaModel.update.mockReturnValue(reservaSalva({ status: 'confirmada' }));
+    reservaModel.findQuartoById.mockReturnValue(quartoDisponivel({ valor_diaria_centavos: 25000 }));
+    reservaModel.update.mockImplementation((id, d) => ({ id, ...d, status: 'pendente' }));
 
-    const atualizada = reservaService.atualizar(1, { ...dadosValidos(), status: 'confirmada' });
+    const atualizada = reservaService.atualizar(1, { ...dadosValidos(), cliente_id: 2 });
 
-    expect(atualizada.status).toBe('confirmada');
+    expect(atualizada.valor_total_centavos).toBe(75000);
+    expect(reservaModel.sumPagamentosByReservaId).not.toHaveBeenCalled();
     expect(reservaModel.findConflitoDatas).toHaveBeenCalledWith(1, '2026-12-05', '2026-12-10', 1);
-    expect(reservaModel.update).toHaveBeenCalledWith(1, { ...dadosValidos(), status: 'confirmada' });
+    expect(reservaModel.update).toHaveBeenCalledWith(1, {
+      ...dadosValidos(),
+      cliente_id: 2,
+      valor_total_centavos: 75000,
+    });
   });
 
-  it.each(['quarto_id', 'cliente_id', 'checkin', 'checkout', 'valor_total_centavos', 'status'])(
+  it('lança 409 quando o recálculo no PUT resulta em valor inferior ao total já pago', () => {
+    reservaModel.findById.mockReturnValue(reservaSalva({ valor_total_centavos: 75000 }));
+    configurarMocksDisponiveis();
+    reservaModel.sumPagamentosByReservaId.mockReturnValue(50000);
+
+    // Reduz para 2 noites × 15000 = 30000 < 50000 já pagos
+    esperarAppError(
+      () => reservaService.atualizar(1, { ...dadosValidos(), checkout: '2026-12-07' }),
+      409,
+      /inferior ao total já pago/
+    );
+    expect(reservaModel.update).not.toHaveBeenCalled();
+  });
+
+  it('permite recálculo no PUT quando o novo valor é igual ou superior ao total já pago', () => {
+    reservaModel.findById.mockReturnValue(reservaSalva({ valor_total_centavos: 75000 }));
+    configurarMocksDisponiveis();
+    reservaModel.sumPagamentosByReservaId.mockReturnValue(30000);
+    reservaModel.update.mockImplementation((id, d) => ({ id, ...d, status: 'pendente' }));
+
+    const atualizada = reservaService.atualizar(1, { ...dadosValidos(), checkout: '2026-12-07' });
+    expect(atualizada.valor_total_centavos).toBe(30000);
+  });
+
+  it.each(['cancelada', 'concluida'])('lança 409 ao tentar editar reserva com status "%s"', (status) => {
+    reservaModel.findById.mockReturnValue(reservaSalva({ status }));
+
+    esperarAppError(() => reservaService.atualizar(1, dadosValidos()), 409, /cancelada ou concluída/);
+    expect(reservaModel.update).not.toHaveBeenCalled();
+  });
+
+  it('rejeita valor_total_centavos e status enviados no PUT com 400', () => {
+    esperarAppError(
+      () => reservaService.atualizar(1, { ...dadosValidos(), valor_total_centavos: 50000 }),
+      400,
+      /valor_total_centavos/
+    );
+    esperarAppError(
+      () => reservaService.atualizar(1, { ...dadosValidos(), status: 'confirmada' }),
+      400,
+      /status/
+    );
+    expect(reservaModel.findById).not.toHaveBeenCalled();
+    expect(reservaModel.update).not.toHaveBeenCalled();
+  });
+
+  it.each(['quarto_id', 'cliente_id', 'checkin', 'checkout'])(
     'exige o campo obrigatório "%s"',
     (campo) => {
       const dados = dadosValidos();
@@ -421,7 +488,10 @@ describe('reservaService — ciclo de vida (check-in, check-out, cancelamento)',
       esperarAppError(() => reservaService.realizarCheckin(999), 404, /Reserva não encontrada/);
     });
 
-    it('lança 409 se a reserva estiver cancelada ou concluída', () => {
+    it('lança 409 se a reserva estiver confirmada (repetição), cancelada ou concluída', () => {
+      reservaModel.findById.mockReturnValue(reservaSalva({ status: 'confirmada' }));
+      esperarAppError(() => reservaService.realizarCheckin(1), 409, /já foi realizado/);
+
       reservaModel.findById.mockReturnValue(reservaSalva({ status: 'cancelada' }));
       esperarAppError(() => reservaService.realizarCheckin(1), 409, /cancelada/);
 
@@ -453,10 +523,16 @@ describe('reservaService — ciclo de vida (check-in, check-out, cancelamento)',
       expect(reservaModel.update).toHaveBeenCalledWith(1, { status: 'concluida' });
     });
 
-    it('lança 409 ao tentar check-out direto de reserva cancelada', () => {
-      reservaModel.findById.mockReturnValue(reservaSalva({ status: 'cancelada' }));
+    it('lança 409 ao tentar check-out de reserva pendente, cancelada ou já concluída', () => {
+      reservaModel.findById.mockReturnValue(reservaSalva({ status: 'pendente' }));
+      esperarAppError(() => reservaService.realizarCheckout(1), 409, /check-in/);
 
+      reservaModel.findById.mockReturnValue(reservaSalva({ status: 'cancelada' }));
       esperarAppError(() => reservaService.realizarCheckout(1), 409, /cancelada/);
+
+      reservaModel.findById.mockReturnValue(reservaSalva({ status: 'concluida' }));
+      esperarAppError(() => reservaService.realizarCheckout(1), 409, /já foi realizado/);
+
       expect(reservaModel.update).not.toHaveBeenCalled();
     });
 
@@ -468,20 +544,32 @@ describe('reservaService — ciclo de vida (check-in, check-out, cancelamento)',
   });
 
   describe('cancelar', () => {
-    it('atualiza o status para "cancelada"', () => {
-      reservaModel.findById.mockReturnValue(reservaSalva({ status: 'pendente' }));
+    it.each(['pendente', 'confirmada'])('atualiza o status de "%s" para "cancelada" quando não há pagamentos', (status) => {
+      reservaModel.findById.mockReturnValue(reservaSalva({ status }));
+      reservaModel.hasPagamentos.mockReturnValue(false);
       reservaModel.update.mockReturnValue(reservaSalva({ status: 'cancelada' }));
 
       const resultado = reservaService.cancelar(1);
 
       expect(resultado.status).toBe('cancelada');
+      expect(reservaModel.hasPagamentos).toHaveBeenCalledWith(1);
       expect(reservaModel.update).toHaveBeenCalledWith(1, { status: 'cancelada' });
     });
 
-    it('lança 409 se a reserva já estiver concluída', () => {
-      reservaModel.findById.mockReturnValue(reservaSalva({ status: 'concluida' }));
+    it('lança 409 se a reserva já estiver cancelada (repetição) ou concluída', () => {
+      reservaModel.findById.mockReturnValue(reservaSalva({ status: 'cancelada' }));
+      esperarAppError(() => reservaService.cancelar(1), 409, /já está cancelada/);
 
+      reservaModel.findById.mockReturnValue(reservaSalva({ status: 'concluida' }));
       esperarAppError(() => reservaService.cancelar(1), 409, /concluída/);
+      expect(reservaModel.update).not.toHaveBeenCalled();
+    });
+
+    it('lança 409 se a reserva possuir pagamentos registrados', () => {
+      reservaModel.findById.mockReturnValue(reservaSalva({ status: 'confirmada' }));
+      reservaModel.hasPagamentos.mockReturnValue(true);
+
+      esperarAppError(() => reservaService.cancelar(1), 409, /pagamentos vinculados/);
       expect(reservaModel.update).not.toHaveBeenCalled();
     });
 

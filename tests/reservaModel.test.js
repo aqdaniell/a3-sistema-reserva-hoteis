@@ -327,6 +327,33 @@ describe('reservaModel.hasPagamentos', () => {
   });
 });
 
+describe('reservaModel.sumPagamentosByReservaId', () => {
+  it('retorna 0 quando a reserva não possui pagamentos ou não existe', () => {
+    const quartoId = criarQuarto(101);
+    const clienteId = criarCliente('12345678909');
+    const { id } = reservaModel.create(reservaBase(quartoId, clienteId));
+
+    expect(reservaModel.sumPagamentosByReservaId(id)).toBe(0);
+    expect(reservaModel.sumPagamentosByReservaId(9999)).toBe(0);
+  });
+
+  it('soma apenas os pagamentos da reserva informada', () => {
+    const quartoId = criarQuarto(101);
+    const clienteId = criarCliente('12345678909');
+    const r1 = reservaModel.create(reservaBase(quartoId, clienteId));
+    const r2 = reservaModel.create(
+      reservaBase(quartoId, clienteId, { checkin: '2026-12-15', checkout: '2026-12-20' })
+    );
+
+    criarPagamento(r1.id, 20000);
+    criarPagamento(r1.id, 15000);
+    criarPagamento(r2.id, 40000);
+
+    expect(reservaModel.sumPagamentosByReservaId(r1.id)).toBe(35000);
+    expect(reservaModel.sumPagamentosByReservaId(r2.id)).toBe(40000);
+  });
+});
+
 describe('reservaModel.findQuartoById e findClienteById', () => {
   it('retorna o quarto quando existe e null quando não existe', () => {
     const quartoId = criarQuarto(202, 22000);

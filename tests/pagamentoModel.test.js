@@ -32,7 +32,7 @@ beforeEach(() => {
   closeDatabase();
   const db = getDatabase();
   runMigrations(db);
-  db.prepare('INSERT INTO clientes (id, nome, cpf) VALUES (?, ?, ?)').run(1, 'Maria', '12345678901');
+  db.prepare('INSERT INTO clientes (id, nome, cpf) VALUES (?, ?, ?)').run(1, 'Maria', '52998224725');
   db.prepare(
     'INSERT INTO quartos (id, numero, tipo, status, valor_diaria_centavos) VALUES (?, ?, ?, ?, ?)'
   ).run(1, 101, 'solteiro', 'disponivel', 15000);

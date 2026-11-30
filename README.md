@@ -152,11 +152,11 @@ Exemplo de resposta:
 | :--- | :--- | :--- |
 | `GET` | `/reservas` | Lista todas as reservas |
 | `GET` | `/reservas/:id` | Busca uma reserva pelo ID |
-| `POST` | `/reservas` | Cria uma reserva (`quarto_id`, `cliente_id`, `checkin`, `checkout`, `valor_total_centavos`, `status`) |
-| `PUT` | `/reservas/:id` | Atualiza integralmente uma reserva existente |
-| `PATCH` | `/reservas/:id/checkin` | Realiza o check-in da reserva (status `confirmada`) |
-| `PATCH` | `/reservas/:id/checkout` | Realiza o check-out da reserva (status `concluida`) |
-| `PATCH` | `/reservas/:id/cancelar` | Cancela uma reserva (status `cancelada`) |
+| `POST` | `/reservas` | Cria uma reserva (`quarto_id`, `cliente_id`, `checkin`, `checkout`) — nasce `pendente` e calcula `valor_total_centavos` automaticamente (`valor_diaria_centavos × noites`) |
+| `PUT` | `/reservas/:id` | Atualiza dados cadastrais de uma reserva ativa (`quarto_id`, `cliente_id`, `checkin`, `checkout`), sem alterar `status`; recalcula o valor somente se quarto ou datas mudarem |
+| `PATCH` | `/reservas/:id/checkin` | Realiza o check-in da reserva (`pendente` → `confirmada`) |
+| `PATCH` | `/reservas/:id/checkout` | Realiza o check-out da reserva (`confirmada` → `concluida`) |
+| `PATCH` | `/reservas/:id/cancelar` | Cancela uma reserva ativa sem pagamentos (`pendente`/`confirmada` → `cancelada`) |
 | `DELETE` | `/reservas/:id` | Remove uma reserva (bloqueado se houver pagamentos vinculados) |
 
 ### Pagamentos (`/pagamentos`)

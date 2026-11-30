@@ -1,15 +1,15 @@
 # Inconsistências de regras de negócio entre módulos
 
 > Levantadas na integração dos módulos (branch `integracao/modulos`).
-> **Nenhuma foi corrigida nesta etapa**, por decisão da equipe. Este documento serve de base para decidir o que fazer com cada uma.
+> **Status:** todas as 5 inconsistências foram **resolvidas** nesta branch conforme decisões oficiais da equipe.
 
-| # | Inconsistência | Módulos | Gravidade sugerida |
+| # | Inconsistência | Módulos | Status |
 |---|---|---|---|
-| 1 | O valor total da reserva vem do cliente da API e não é calculado | Reservas, Quartos, Pagamentos | **Alta** |
-| 2 | Pagamentos não limita o total pago nem considera o status da reserva | Pagamentos, Reservas | Alta |
-| 3 | O `PUT` de reservas contorna o fluxo de status; check-out sem check-in | Reservas | Média |
-| 4 | Quarto pode ir para `manutencao` mesmo com reservas ativas | Quartos, Reservas | Média |
-| 5 | Os testes usam CPFs inválidos inseridos direto no banco | Testes (Reservas, Pagamentos, Clientes) | Baixa |
+| 1 | O valor total da reserva vem do cliente da API e não é calculado | Reservas, Quartos, Pagamentos | ✅ **Resolvida** |
+| 2 | Pagamentos não limita o total pago nem considera o status da reserva | Pagamentos, Reservas | ✅ **Resolvida** |
+| 3 | O `PUT` de reservas contorna o fluxo de status; check-out sem check-in | Reservas | ✅ **Resolvida** |
+| 4 | Quarto pode ir para `manutencao` mesmo com reservas ativas | Quartos, Reservas | ✅ **Resolvida** |
+| 5 | Os testes usam CPFs inválidos inseridos direto no banco | Testes (Reservas, Pagamentos, Clientes) | ✅ **Resolvida** |
 
 ---
 

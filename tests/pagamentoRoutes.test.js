@@ -14,13 +14,14 @@ beforeEach(() => {
   closeDatabase();
   const db = getDatabase();
   runMigrations(db);
-  db.prepare('INSERT INTO clientes (id, nome, cpf) VALUES (?, ?, ?)').run(1, 'Maria', '12345678901');
+  db.prepare('INSERT INTO clientes (id, nome, cpf) VALUES (?, ?, ?)').run(1, 'Maria', '52998224725');
   db.prepare('INSERT INTO quartos (id, numero, tipo, status, valor_diaria_centavos) VALUES (?, ?, ?, ?, ?)')
     .run(1, 101, 'solteiro', 'disponivel', 15000);
   const inserir = db.prepare('INSERT INTO reservas (id, quarto_id, cliente_id, checkin, checkout, valor_total_centavos, status) VALUES (?, 1, 1, ?, ?, 60000, ?)');
   inserir.run(1, '2026-12-01', '2026-12-05', 'confirmada');
   inserir.run(2, '2026-12-06', '2026-12-10', 'cancelada');
   inserir.run(3, '2026-12-11', '2026-12-15', 'pendente');
+  inserir.run(4, '2026-12-16', '2026-12-20', 'concluida');
 });
 
 afterEach(() => {
@@ -121,6 +122,29 @@ describe('pagamentoRoutes — API REST com SQLite em memória', () => {
     expect(res.status).toBe(500);
     expect(res.body).toEqual({ status: 'error', message: 'Erro interno do servidor' });
     expect(log).toHaveBeenCalled();
+  });
+  it('permite pagamentos parciais até o total, bloqueia excesso com 409 e aceita concluída apenas com saldo pendente', async () => {
+    // Reserva 1 (confirmada, 60000): 25000 + 35000 = 60000 -> OK; +1 -> 409
+    const p1 = await request(app).post('/pagamentos').send({ ...dados, reserva_id: 1, valor_centavos: 25000 });
+    const p2 = await request(app).post('/pagamentos').send({ ...dados, reserva_id: 1, valor_centavos: 35000 });
+    expect(p1.status).toBe(201);
+    expect(p2.status).toBe(201);
+
+    const excesso = await request(app).post('/pagamentos').send({ ...dados, reserva_id: 1, valor_centavos: 1 });
+    expect(excesso.status).toBe(409);
+    expect(excesso.body.message).toMatch(/ultrapassar o valor total/i);
+
+    // PUT no p1 de 25000 para 25001 (outros=35000 -> 60001 > 60000) -> 409; para 20000 -> 200
+    expect((await request(app).put(`/pagamentos/${p1.body.id}`).send({ ...dados, reserva_id: 1, valor_centavos: 25001 })).status).toBe(409);
+    expect((await request(app).put(`/pagamentos/${p1.body.id}`).send({ ...dados, reserva_id: 1, valor_centavos: 20000 })).status).toBe(200);
+
+    // Reserva 4 (concluida, 60000): aceita pagamento enquanto houver saldo; após quitar, bloqueia com 409
+    expect((await request(app).post('/pagamentos').send({ ...dados, reserva_id: 4, valor_centavos: 60000 })).status).toBe(201);
+    expect((await request(app).post('/pagamentos').send({ ...dados, reserva_id: 4, valor_centavos: 100 })).status).toBe(409);
+
+    // Registrar pagamento não altera o status da reserva (reserva 3 segue pendente)
+    expect((await request(app).post('/pagamentos').send({ ...dados, reserva_id: 3, valor_centavos: 60000 })).status).toBe(201);
+    expect(pagamentoModel.findReservaById(3).status).toBe('pendente');
   });
   it('preserva a rota de saúde existente', async () => {
     expect((await request(app).get('/health')).status).toBe(200);
