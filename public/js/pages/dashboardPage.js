@@ -142,6 +142,58 @@ function renderEvolucaoRecebimentos(container, pagamentos) {
   `;
 }
 
+export function calcularIndicadoresDashboard({ quartos = [], clientes = [], reservas = [], pagamentos = [] } = {}) {
+  const pagoPorReserva = new Map();
+  let totalRecebido = 0;
+  for (const p of pagamentos) {
+    totalRecebido += p.valor_centavos;
+    pagoPorReserva.set(p.reserva_id, (pagoPorReserva.get(p.reserva_id) || 0) + p.valor_centavos);
+  }
+
+  const quartosDisponiveis = quartos.filter((q) => q.status === 'disponivel').length;
+  const quartosManutencao = quartos.filter((q) => q.status === 'manutencao').length;
+
+  let reservasPendentes = 0;
+  let reservasConfirmadas = 0;
+  let reservasConcluidas = 0;
+  let reservasCanceladas = 0;
+  let saldoPendente = 0;
+
+  for (const r of reservas) {
+    if (r.status === 'pendente') reservasPendentes += 1;
+    else if (r.status === 'confirmada') reservasConfirmadas += 1;
+    else if (r.status === 'concluida') reservasConcluidas += 1;
+    else if (r.status === 'cancelada') reservasCanceladas += 1;
+
+    if (r.status !== 'cancelada') {
+      const pago = pagoPorReserva.get(r.id) || 0;
+      saldoPendente += Math.max(0, r.valor_total_centavos - pago);
+    }
+  }
+
+  const reservasAtivas = reservasPendentes + reservasConfirmadas;
+  const reservasRecentes = [...reservas].sort((a, b) => b.id - a.id).slice(0, 5);
+  const pagamentosRecentes = [...pagamentos]
+    .sort((a, b) => b.data_pagamento.localeCompare(a.data_pagamento) || b.id - a.id)
+    .slice(0, 5);
+
+  return {
+    totalClientes: clientes.length,
+    totalQuartos: quartos.length,
+    quartosDisponiveis,
+    quartosManutencao,
+    reservasPendentes,
+    reservasConfirmadas,
+    reservasConcluidas,
+    reservasCanceladas,
+    reservasAtivas,
+    totalRecebido,
+    saldoPendente,
+    reservasRecentes,
+    pagamentosRecentes,
+  };
+}
+
 export async function renderDashboardPage({ container, actionsContainer }) {
   if (actionsContainer) {
     actionsContainer.innerHTML = `
@@ -169,39 +221,19 @@ export async function renderDashboardPage({ container, actionsContainer }) {
       const quartosPorId = new Map(quartos.map((q) => [q.id, q]));
       const reservasPorId = new Map(reservas.map((r) => [r.id, r]));
 
-      const pagoPorReserva = new Map();
-      let totalRecebido = 0;
-      for (const p of pagamentos) {
-        totalRecebido += p.valor_centavos;
-        pagoPorReserva.set(p.reserva_id, (pagoPorReserva.get(p.reserva_id) || 0) + p.valor_centavos);
-      }
-
-      const quartosDisponiveis = quartos.filter((q) => q.status === 'disponivel').length;
-      const quartosManutencao = quartos.filter((q) => q.status === 'manutencao').length;
-
-      let reservasPendentes = 0;
-      let reservasConfirmadas = 0;
-      let reservasConcluidas = 0;
-      let reservasCanceladas = 0;
-      let saldoPendente = 0;
-
-      for (const r of reservas) {
-        if (r.status === 'pendente') reservasPendentes += 1;
-        else if (r.status === 'confirmada') reservasConfirmadas += 1;
-        else if (r.status === 'concluida') reservasConcluidas += 1;
-        else if (r.status === 'cancelada') reservasCanceladas += 1;
-
-        if (r.status !== 'cancelada') {
-          const pago = pagoPorReserva.get(r.id) || 0;
-          saldoPendente += Math.max(0, r.valor_total_centavos - pago);
-        }
-      }
-
-      const reservasAtivas = reservasPendentes + reservasConfirmadas;
-      const reservasRecentes = [...reservas].sort((a, b) => b.id - a.id).slice(0, 5);
-      const pagamentosRecentes = [...pagamentos]
-        .sort((a, b) => b.data_pagamento.localeCompare(a.data_pagamento) || b.id - a.id)
-        .slice(0, 5);
+      const {
+        quartosDisponiveis,
+        quartosManutencao,
+        reservasPendentes,
+        reservasConfirmadas,
+        reservasConcluidas,
+        reservasCanceladas,
+        reservasAtivas,
+        totalRecebido,
+        saldoPendente,
+        reservasRecentes,
+        pagamentosRecentes,
+      } = calcularIndicadoresDashboard({ quartos, clientes, reservas, pagamentos });
 
       container.innerHTML = `
         <nav class="quick-links" aria-label="Atalhos rápidos">

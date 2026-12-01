@@ -92,9 +92,20 @@ function validarReserva(reservaId, valorCentavos, ignorarPagamentoId = null) {
   const pagamentosExistentes = pagamentoModel.findByReservaId(reservaId);
   const totalPagoOutros = pagamentosExistentes
     .filter((item) => item.id !== ignorarPagamentoId)
-    .reduce((acumulador, item) => acumulador + item.valor_centavos, 0);
+    .reduce((acumulador, item) => {
+      const somaParcial = acumulador + item.valor_centavos;
+      if (!Number.isSafeInteger(somaParcial)) {
+        throw new AppError('A soma dos pagamentos excede o limite numérico seguro permitido', 400);
+      }
+      return somaParcial;
+    }, 0);
 
-  if (totalPagoOutros + valorCentavos > reserva.valor_total_centavos) {
+  const novoTotalPago = totalPagoOutros + valorCentavos;
+  if (!Number.isSafeInteger(novoTotalPago)) {
+    throw new AppError('A soma dos pagamentos excede o limite numérico seguro permitido', 400);
+  }
+
+  if (novoTotalPago > reserva.valor_total_centavos) {
     throw new AppError('A soma dos pagamentos não pode ultrapassar o valor total da reserva', 409);
   }
 }

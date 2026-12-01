@@ -29,5 +29,11 @@ jobs:
       - name: Instalar dependências
         run: npm ci
 
-      - name: Executar testes com cobertura (>= 75% linhas)
+      - name: Executar análise estática (ESLint)
+        run: npm run lint
+
+      - name: Executar testes com cobertura (>= 75%)
         run: npm run test:coverage
+
+      - name: Auditar dependências de produção
+        run: npm audit --omit=dev --audit-level=moderate

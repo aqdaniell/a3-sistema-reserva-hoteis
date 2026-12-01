@@ -2,6 +2,7 @@ const quartoModel = require('../models/quartoModel');
 const AppError = require('../utils/AppError');
 
 const STATUS_VALIDOS = ['disponivel', 'manutencao'];
+const MAX_TIPO = 60;
 
 const CODIGOS_UNIQUE = ['SQLITE_CONSTRAINT_UNIQUE'];
 const CODIGO_FOREIGN_KEY = 'SQLITE_CONSTRAINT_FOREIGNKEY';
@@ -89,6 +90,9 @@ function validarDadosQuarto(dados) {
     throw new AppError('O campo "tipo" deve ser um texto não vazio', 400);
   }
   const tipo = dados.tipo.trim();
+  if (tipo.length > MAX_TIPO) {
+    throw new AppError(`O campo "tipo" deve ter no máximo ${MAX_TIPO} caracteres`, 400);
+  }
 
   if (dados.status === undefined || dados.status === null) {
     throw new AppError('O campo "status" é obrigatório', 400);
