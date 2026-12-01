@@ -70,7 +70,17 @@ function calcularValorTotalCentavos(valorDiariaCentavos, checkin, checkout) {
   const [anoIn, mesIn, diaIn] = checkin.split('-').map(Number);
   const [anoOut, mesOut, diaOut] = checkout.split('-').map(Number);
   const noites = (Date.UTC(anoOut, mesOut - 1, diaOut) - Date.UTC(anoIn, mesIn - 1, diaIn)) / MS_POR_DIA;
-  return valorDiariaCentavos * noites;
+
+  if (!Number.isSafeInteger(valorDiariaCentavos) || !Number.isSafeInteger(noites) || noites <= 0) {
+    throw new AppError('O valor total da reserva excede o limite numérico seguro permitido', 400);
+  }
+
+  const total = valorDiariaCentavos * noites;
+  if (!Number.isSafeInteger(total) || total <= 0) {
+    throw new AppError('O valor total da reserva excede o limite numérico seguro permitido', 400);
+  }
+
+  return total;
 }
 
 function validarDataIso(valor, campo) {

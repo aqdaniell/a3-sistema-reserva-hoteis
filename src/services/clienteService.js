@@ -5,6 +5,10 @@ const { normalizarCpf, validarCpf } = require('../utils/cpf');
 const CODIGO_UNIQUE = 'SQLITE_CONSTRAINT_UNIQUE';
 const CODIGO_FOREIGN_KEY = 'SQLITE_CONSTRAINT_FOREIGNKEY';
 
+const MAX_NOME = 150;
+const MAX_TELEFONE = 30;
+const MAX_EMAIL = 254;
+
 const MSG_CPF_DUPLICADO = 'Já existe um cliente cadastrado com este CPF';
 const MSG_COM_RESERVAS = 'Não é possível excluir o cliente pois existem reservas vinculadas a ele';
 
@@ -53,6 +57,10 @@ function validarDadosCliente(dados) {
   if (typeof dados.nome !== 'string' || dados.nome.trim().length === 0) {
     throw new AppError('O campo "nome" deve ser um texto não vazio', 400);
   }
+  const nome = dados.nome.trim();
+  if (nome.length > MAX_NOME) {
+    throw new AppError(`O campo "nome" deve ter no máximo ${MAX_NOME} caracteres`, 400);
+  }
 
   if (dados.cpf === undefined || dados.cpf === null) {
     throw new AppError('O campo "cpf" é obrigatório', 400);
@@ -81,6 +89,9 @@ function validarDadosCliente(dados) {
       throw new AppError('O campo "telefone" deve ser um texto não vazio', 400);
     }
     telefone = dados.telefone.trim();
+    if (telefone.length > MAX_TELEFONE) {
+      throw new AppError(`O campo "telefone" deve ter no máximo ${MAX_TELEFONE} caracteres`, 400);
+    }
   }
 
   let email = null;
@@ -89,13 +100,16 @@ function validarDadosCliente(dados) {
       throw new AppError('O campo "email" deve ser um endereço válido', 400);
     }
     email = dados.email.trim();
+    if (email.length > MAX_EMAIL) {
+      throw new AppError(`O campo "email" deve ter no máximo ${MAX_EMAIL} caracteres`, 400);
+    }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       throw new AppError('O campo "email" deve ser um endereço válido', 400);
     }
   }
 
   return {
-    nome: dados.nome.trim(),
+    nome,
     cpf,
     telefone,
     email,
